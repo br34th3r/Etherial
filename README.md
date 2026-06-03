@@ -44,6 +44,7 @@ etherial where                              # state/backup locations
 | `kitty` | Theme file + `include` line; reloads running kitty if available |
 | `wezterm` | Color scheme under `~/.config/wezterm/colors/` |
 | `neovim` | Colorscheme at `~/.config/nvim/colors/etherial.lua` |
+| `lazyvim` | Plugin spec at `~/.config/nvim/lua/plugins/etherial.lua` that selects the `etherial` colorscheme (only when LazyVim is detected) |
 | `vscode` | `workbench.colorCustomizations` in VSCode / Cursor / Windsurf / VSCodium |
 | `zed` | Theme JSON + `theme: Etherial` in settings |
 | `helix` | Theme TOML + `theme = "etherial"` in config |

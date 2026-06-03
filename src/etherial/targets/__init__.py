@@ -42,7 +42,7 @@ def all_targets() -> list[Target]:
     # Import to trigger registration
     from . import (  # noqa: F401
         wallpaper, appearance, iterm2, ghostty, alacritty, kitty, wezterm,
-        terminal_app, neovim, vscode, zed, helix, starship, tmux, btop, bat,
+        terminal_app, neovim, lazyvim, vscode, zed, helix, starship, tmux, btop, bat,
         lazygit, fzf, k9s,
     )
     return list(_registry.values())
