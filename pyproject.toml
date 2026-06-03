@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "etherial"
+version = "0.1.0"
+description = "Generate a color palette from an image and apply it across macOS apps."
+requires-python = ">=3.10"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Josh" }]
+dependencies = [
+    "Pillow>=10.0",
+    "click>=8.1",
+]
+
+[project.scripts]
+etherial = "etherial.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/etherial"]
