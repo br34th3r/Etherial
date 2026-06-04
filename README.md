@@ -23,6 +23,10 @@ etherial apply ~/Pictures/wallpaper.jpg --only iterm2,ghostty,neovim
 etherial apply ~/Pictures/wallpaper.jpg --skip terminal_app,bat
 etherial apply ~/Pictures/wallpaper.jpg --mode dark --dry-run
 
+# Pick how the accents are generated with a colour harmony:
+etherial apply ~/Pictures/wallpaper.jpg --palette monotone
+etherial preview ~/Pictures/wallpaper.jpg --palette tricolor
+
 etherial preview ~/Pictures/wallpaper.jpg   # show palette, change nothing
 etherial show                               # currently applied palette
 etherial list-targets                       # supported apps
@@ -30,6 +34,23 @@ etherial restore                            # roll back every change
 
 etherial where                              # state/backup locations
 ```
+
+## Palette types
+
+By default (`--palette auto`) the six accent colours are pulled straight from
+the image's most saturated colours. Pass `--palette <type>` to `apply` or
+`preview` to instead generate the accents from a classic colour-wheel harmony
+around a base hue found in the image:
+
+| Type | Aliases | What you get |
+| --- | --- | --- |
+| `auto` | | Accents taken directly from the image (default) |
+| `monochromatic` | `monotone`, `mono` | One hue across all accents, varied in lightness |
+| `analogous` | | Neighbouring hues either side of the base |
+| `complementary` | `comp` | The base hue and its opposite |
+| `split-complementary` | `split` | The base hue plus the two hues beside its opposite |
+| `triadic` | `tricolor` | Three hues evenly spaced (120° apart) |
+| `tetradic` | `square` | Four hues evenly spaced (90° apart) |
 
 ## Targets
 
@@ -77,7 +98,7 @@ touched, so `etherial restore` can roll everything back.
 ```
 src/etherial/
   cli.py        # click entry point: apply / preview / show / restore
-  palette.py    # Pillow median-cut → 16-color ANSI palette
+  palette.py    # Pillow median-cut → 16-color ANSI palette (+ colour harmonies)
   colors.py     # Color dataclass: hex/rgb/hsl/luminance, mix/lighten/darken
   state.py     # backup + restore + current palette persistence
   targets/      # one module per app; each `register(...)`s a Target

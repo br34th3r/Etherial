@@ -26,6 +26,82 @@ FG_DARK_LIGHTNESS = 0.85        # floor for dark-mode foreground lightness
 FG_LIGHT_LIGHTNESS = 0.20       # ceiling for light-mode foreground lightness
 
 
+# --- Palette types (colour harmonies) -------------------------------------
+# "auto" pulls the six accents straight from the image's most saturated
+# colours (the original behaviour). Every other type instead derives the six
+# accent hues from a single base hue found in the image, following a classic
+# colour-wheel harmony. Each value is a list of hue offsets in degrees applied
+# to the base hue; the list is cycled/truncated to fill the six accent slots.
+PALETTE_HARMONIES: dict[str, list[float]] = {
+    "monochromatic": [0, 0, 0, 0, 0, 0],
+    "analogous": [-40, -24, -8, 8, 24, 40],
+    "complementary": [0, 180, 0, 180, 0, 180],
+    "split-complementary": [0, 150, 210, 0, 150, 210],
+    "triadic": [0, 120, 240, 0, 120, 240],
+    "tetradic": [0, 90, 180, 270, 0, 90],
+}
+
+# Friendly aliases so users can say what they mean.
+PALETTE_ALIASES: dict[str, str] = {
+    "monotone": "monochromatic",
+    "mono": "monochromatic",
+    "monochrome": "monochromatic",
+    "analogue": "analogous",
+    "complement": "complementary",
+    "comp": "complementary",
+    "split": "split-complementary",
+    "split-comp": "split-complementary",
+    "tricolor": "triadic",
+    "tricolour": "triadic",
+    "triad": "triadic",
+    "tetrad": "tetradic",
+    "square": "tetradic",
+}
+
+# Canonical names accepted on the CLI, in display order.
+PALETTE_TYPES: tuple[str, ...] = ("auto", *PALETTE_HARMONIES.keys())
+
+
+def normalize_palette_type(value: str | None) -> str:
+    """Map a user-supplied palette type (or alias) to a canonical name.
+
+    Raises ``ValueError`` with a helpful message for unknown values.
+    """
+    if not value:
+        return "auto"
+    key = value.strip().lower()
+    key = PALETTE_ALIASES.get(key, key)
+    if key not in PALETTE_TYPES:
+        valid = ", ".join(PALETTE_TYPES)
+        raise ValueError(f"unknown palette type {value!r}; choose one of: {valid}")
+    return key
+
+
+def _harmony_accents(
+    base_hue: float, dominants: list[Color], mode: str, palette_type: str
+) -> list[Color]:
+    """Generate six accent colours for a harmony around ``base_hue``.
+
+    Saturation borrows the image's average vividness so the palette still feels
+    connected to the source; lightness is spread across the six slots so that
+    same-hue harmonies (monochromatic, complementary, …) stay distinguishable.
+    """
+    sats = [c.saturation for c in dominants if c.saturation > 0.18]
+    avg_sat = (sum(sats) / len(sats)) if sats else 0.6
+    base_sat = max(0.45, min(0.78, avg_sat))
+    base_l = 0.62 if mode == "dark" else 0.44
+
+    offsets = PALETTE_HARMONIES[palette_type]
+    accents: list[Color] = []
+    for i, off in enumerate(offsets):
+        h = (base_hue + off / 360.0) % 1.0
+        # Spread lightness roughly -0.16..+0.16 across the six slots.
+        spread = (i - (len(offsets) - 1) / 2) / (len(offsets) - 1)
+        l = max(0.30, min(0.75, base_l + spread * 0.32))
+        accents.append(Color.from_hsl(h, base_sat, l))
+    return accents
+
+
 @dataclass(frozen=True)
 class Palette:
     """16-color ANSI-style palette plus background/foreground.
@@ -44,6 +120,7 @@ class Palette:
     cursor: Color
     accents: tuple[Color, ...]  # length 16
     nearest_macos_accent: str  # one of macOS' fixed accent names
+    palette_type: str = "auto"  # harmony used to generate the accents
 
     def to_dict(self) -> dict:
         return {
@@ -54,6 +131,7 @@ class Palette:
             "cursor": self.cursor.hex,
             "accents": [c.hex for c in self.accents],
             "nearest_macos_accent": self.nearest_macos_accent,
+            "palette_type": self.palette_type,
         }
 
     @classmethod
@@ -66,6 +144,7 @@ class Palette:
             cursor=Color.from_hex(d["cursor"]),
             accents=tuple(Color.from_hex(c) for c in d["accents"]),
             nearest_macos_accent=d["nearest_macos_accent"],
+            palette_type=d.get("palette_type", "auto"),
         )
 
     def save(self, path: Path) -> None:
@@ -104,17 +183,28 @@ def _nearest_macos_accent(c: Color) -> str:
     return min(MACOS_ACCENTS, key=lambda name: c.distance(MACOS_ACCENTS[name][1]))
 
 
-def extract_palette(image_path: Path, *, force_mode: str | None = None) -> Palette:
+def extract_palette(
+    image_path: Path,
+    *,
+    force_mode: str | None = None,
+    palette_type: str = "auto",
+) -> Palette:
     """Build a 16-color palette from an image.
+
+    ``palette_type`` selects how the six accent colours are chosen. "auto"
+    (the default) takes them straight from the image's most saturated colours.
+    Any other type (see ``PALETTE_TYPES``) instead derives the accents from a
+    classic colour-wheel harmony around a base hue found in the image.
 
     Strategy:
     1. Downscale to keep extraction fast.
     2. Use Pillow median-cut to find dominant colors.
     3. Use mean image luminance to pick dark/light mode.
     4. Choose bg/fg from the darkest/lightest dominant colors (with adjustment for contrast).
-    5. Use the most saturated remaining colors as the 6 accents, sorted by hue.
+    5. Seed the 6 accents from the image (auto) or from a colour harmony.
     6. Build bright variants by lightening.
     """
+    palette_type = normalize_palette_type(palette_type)
     img = Image.open(image_path).convert("RGB")
     img.thumbnail((400, 400))
 
@@ -158,29 +248,35 @@ def extract_palette(image_path: Path, *, force_mode: str | None = None) -> Palet
     # Guarantee primary text is comfortably readable (AAA).
     foreground = foreground.ensure_contrast(background, MIN_FG_CONTRAST)
 
-    # Accent candidates: most saturated colors that aren't bg/fg
-    saturated = sorted(
-        (c for c in dominants if c.saturation > 0.18),
-        key=lambda c: -c.saturation,
-    )
-    # Deduplicate by perceptual distance and drop anything too close to the
-    # background (those would render as near-invisible accents).
-    accents_seed: list[Color] = []
-    for c in saturated:
-        if c.distance(background) <= 25:
-            continue
-        if all(c.distance(s) > 35 for s in accents_seed):
-            accents_seed.append(c)
-        if len(accents_seed) >= 6:
-            break
-    # Fallback if image has too few saturated colors: derive from hues of dominants
-    while len(accents_seed) < 6:
-        # generate from hue rotation of foreground
-        h, s, l = foreground.hsl
-        import colorsys
-        new_h = (h + 0.16 * len(accents_seed)) % 1.0
-        r, g, b = colorsys.hls_to_rgb(new_h, 0.5, 0.55)
-        accents_seed.append(Color(round(r * 255), round(g * 255), round(b * 255)))
+    if palette_type == "auto":
+        # Accent candidates: most saturated colors that aren't bg/fg
+        saturated = sorted(
+            (c for c in dominants if c.saturation > 0.18),
+            key=lambda c: -c.saturation,
+        )
+        # Deduplicate by perceptual distance and drop anything too close to the
+        # background (those would render as near-invisible accents).
+        accents_seed: list[Color] = []
+        for c in saturated:
+            if c.distance(background) <= 25:
+                continue
+            if all(c.distance(s) > 35 for s in accents_seed):
+                accents_seed.append(c)
+            if len(accents_seed) >= 6:
+                break
+        # Fallback if image has too few saturated colors: derive from hues of dominants
+        while len(accents_seed) < 6:
+            # generate from hue rotation of foreground
+            h, s, l = foreground.hsl
+            new_h = (h + 0.16 * len(accents_seed)) % 1.0
+            accents_seed.append(Color.from_hsl(new_h, 0.5, 0.55))
+    else:
+        # Harmony palette: derive all six accents from a single base hue. Pick
+        # the most saturated dominant colour as the base so the harmony stays
+        # anchored to the image's most characterful colour.
+        base = max(dominants, key=lambda c: c.saturation)
+        base_hue = base.hsl[0]
+        accents_seed = _harmony_accents(base_hue, dominants, mode, palette_type)
 
     # Sort accents by hue so the ANSI order is roughly red→yellow→green→cyan→blue→magenta
     accents_seed.sort(key=lambda c: c.hsl[0])
@@ -227,4 +323,5 @@ def extract_palette(image_path: Path, *, force_mode: str | None = None) -> Palet
         cursor=cursor,
         accents=tuple(accents16),
         nearest_macos_accent=_nearest_macos_accent(cursor),
+        palette_type=palette_type,
     )

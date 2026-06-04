@@ -5,13 +5,27 @@ from pathlib import Path
 
 import click
 
-from .palette import extract_palette, Palette
+from .palette import extract_palette, normalize_palette_type, Palette, PALETTE_TYPES
 from .state import load_current, palette_path, restore_all, save_current, state_dir
 from .targets import all_targets, get_targets
 
 
 def _split(s: str | None) -> list[str]:
     return [x.strip() for x in s.split(",") if x.strip()] if s else []
+
+
+def _palette_cb(ctx, param, value):  # noqa: ANN001
+    """Validate/normalize --palette, accepting friendly aliases."""
+    try:
+        return normalize_palette_type(value)
+    except ValueError as e:
+        raise click.BadParameter(str(e)) from e
+
+
+_PALETTE_HELP = (
+    "Colour harmony for the accents: " + ", ".join(PALETTE_TYPES) + ". "
+    "Aliases like 'monotone' and 'tricolor' are accepted. Default: auto."
+)
 
 
 def _render_swatch(palette: Palette) -> str:
@@ -25,7 +39,10 @@ def _render_swatch(palette: Palette) -> str:
         blocks = "".join(f"\x1b[48;2;{c.r};{c.g};{c.b}m   \x1b[0m" for c in group)
         lines.append(f"  {row:8s}{blocks}")
     lines.append("")
-    lines.append(f"  mode={palette.mode}  accent={palette.nearest_macos_accent}")
+    lines.append(
+        f"  mode={palette.mode}  type={palette.palette_type}  "
+        f"accent={palette.nearest_macos_accent}"
+    )
     lines.append("")
     return "\n".join(lines)
 
@@ -41,10 +58,11 @@ def cli() -> None:
 @click.option("--only", help="Comma-separated targets to apply (e.g. --only iterm2,ghostty).")
 @click.option("--skip", help="Comma-separated targets to skip.")
 @click.option("--mode", type=click.Choice(["dark", "light"]), help="Force a specific theme mode.")
+@click.option("--palette", "palette_type", default="auto", callback=_palette_cb, help=_PALETTE_HELP)
 @click.option("--dry-run", is_flag=True, help="Compute the palette and print what would change, but make no changes.")
-def apply(image: Path, only: str | None, skip: str | None, mode: str | None, dry_run: bool) -> None:
+def apply(image: Path, only: str | None, skip: str | None, mode: str | None, palette_type: str, dry_run: bool) -> None:
     """Generate a palette from IMAGE and apply it to all configured targets."""
-    palette = extract_palette(image, force_mode=mode)
+    palette = extract_palette(image, force_mode=mode, palette_type=palette_type)
     click.echo(_render_swatch(palette))
 
     targets = get_targets(only=_split(only), skip=_split(skip))
@@ -101,9 +119,10 @@ def show() -> None:
 @cli.command()
 @click.argument("image", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--mode", type=click.Choice(["dark", "light"]), help="Force mode.")
-def preview(image: Path, mode: str | None) -> None:
+@click.option("--palette", "palette_type", default="auto", callback=_palette_cb, help=_PALETTE_HELP)
+def preview(image: Path, mode: str | None, palette_type: str) -> None:
     """Generate and print a palette for an image without applying it."""
-    palette = extract_palette(image, force_mode=mode)
+    palette = extract_palette(image, force_mode=mode, palette_type=palette_type)
     click.echo(_render_swatch(palette))
 
 

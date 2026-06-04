@@ -21,6 +21,12 @@ class Color:
     def from_rgb(cls, rgb: tuple[int, int, int]) -> "Color":
         return cls(int(rgb[0]), int(rgb[1]), int(rgb[2]))
 
+    @classmethod
+    def from_hsl(cls, h: float, s: float, l: float) -> "Color":
+        """Build a color from HSL components (each in 0..1)."""
+        r, g, b = colorsys.hls_to_rgb(h % 1.0, max(0.0, min(1.0, l)), max(0.0, min(1.0, s)))
+        return cls(round(r * 255), round(g * 255), round(b * 255))
+
     @property
     def hex(self) -> str:
         return f"#{self.r:02x}{self.g:02x}{self.b:02x}"
